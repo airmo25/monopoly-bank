@@ -1,9 +1,19 @@
-const CACHE_NAME = "monopoly-2025-bank-v1";
+const CACHE_NAME = "monopoly-2025-bank-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./tokens/top-hat.png",
+  "./tokens/racecar.png",
+  "./tokens/scottie-dog.png",
+  "./tokens/thimble.png",
+  "./tokens/hazel-the-cat.png",
+  "./tokens/sack-of-money.png",
+  "./tokens/penguin.png",
+  "./tokens/rubber-ducky.png"
 ];
 
 self.addEventListener("install", (event) => {
