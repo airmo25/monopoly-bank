@@ -107,6 +107,31 @@
       padding-top: 6px;
     }
 
+    /* Custom Token Icons */
+    .token-img {
+      width: 24px;
+      height: 24px;
+      object-fit: contain;
+      border-radius: 6px;
+      background: #f1f5f9;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      padding: 1px;
+      flex-shrink: 0;
+    }
+
+    .token-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .token-label > span:last-child {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     .players {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -147,9 +172,9 @@
     }
 
     .p-name {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      min-width: 0;
+      display: flex;
+      align-items: center;
     }
 
     .tag-dot {
@@ -169,7 +194,7 @@
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      margin-top: 3px;
+      margin-top: 4px;
     }
 
     .p-bal {
@@ -333,7 +358,7 @@
       border: 1px solid #475569;
       background: var(--bg);
       color: white;
-      font-size: 1.05rem;
+      font-size: 0.85rem;
     }
 
     .setup-row input {
@@ -496,14 +521,14 @@
   <script>
     const STORAGE_KEY = "monopoly_2025_nfc_bank_v1";
     const PIECES = [
-      { icon: "🎩", label: "Top Hat" },
-      { icon: "🚗", label: "Racecar" },
-      { icon: "🐕", label: "Scottie Dog" },
-      { icon: "🪡", label: "Thimble" },
-      { icon: "🐈", label: "Hazel the Cat" },
-      { icon: "💰", label: "Sack of Money" },
-      { icon: "🐧", label: "Penguin" },
-      { icon: "🦆", label: "Rubber Ducky" }
+      { id: "top-hat",       icon: "🎩", label: "Top Hat",       img: "./tokens/top-hat.png" },
+      { id: "racecar",       icon: "🚗", label: "Racecar",       img: "./tokens/racecar.png" },
+      { id: "scottie-dog",   icon: "🐕", label: "Scottie Dog",   img: "./tokens/scottie-dog.png" },
+      { id: "thimble",       icon: "🪡", label: "Thimble",       img: "./tokens/thimble.png" },
+      { id: "hazel-the-cat", icon: "🐈", label: "Hazel the Cat", img: "./tokens/hazel-the-cat.png" },
+      { id: "sack-of-money", icon: "💰", label: "Sack of Money", img: "./tokens/sack-of-money.png" },
+      { id: "penguin",       icon: "🐧", label: "Penguin",       img: "./tokens/penguin.png" },
+      { id: "rubber-ducky",  icon: "🦆", label: "Rubber Ducky",  img: "./tokens/rubber-ducky.png" }
     ];
 
     let state = loadState() || {
@@ -537,10 +562,30 @@
       }
     }
 
+    function getPieceMeta(p) {
+      return PIECES.find(pc => pc.icon === p.piece) || {
+        id: "custom",
+        icon: p.piece || "🎩",
+        label: p.pieceName || "Token",
+        img: null
+      };
+    }
+
     function displayName(p) {
       if (!p) return "—";
-      const label = p.name && p.name.trim() ? p.name.trim() : p.pieceName;
-      return `${p.piece} ${label}`;
+      const meta = getPieceMeta(p);
+      const label = p.name && p.name.trim() ? p.name.trim() : (p.pieceName || meta.label);
+      return `${meta.icon} ${label}`;
+    }
+
+    function pieceBadgeHTML(p, size = 24) {
+      if (!p) return "—";
+      const meta = getPieceMeta(p);
+      const label = p.name && p.name.trim() ? p.name.trim() : (p.pieceName || meta.label);
+      const imgHtml = meta.img
+        ? `<img class="token-img" style="width:${size}px;height:${size}px;" src="${meta.img}" alt="${meta.label}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${meta.icon}'}))" />`
+        : `<span>${meta.icon}</span>`;
+      return `<span class="token-label">${imgHtml}<span>${label}</span></span>`;
     }
 
     function beep(freq = 880, duration = 90) {
@@ -848,7 +893,7 @@
         const row = document.createElement("div");
         row.className = "bld-row";
         row.innerHTML = `
-          <div style="font-weight:800; font-size:0.85rem;">${displayName(p)}</div>
+          <div style="font-weight:800; font-size:0.85rem; min-width:0;">${pieceBadgeHTML(p, 24)}</div>
           <div class="bld-controls">
             <button onclick="adjustBld(${p.id}, 'houses', -1)">-</button>
             <span>${p.houses || 0}🏠</span>
@@ -907,8 +952,8 @@
         const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
         row.innerHTML = `
           <div>
-            <div>${medal} ${displayName(p)}</div>
-            <div style="font-size:0.72rem; color:var(--muted);">${p.houses || 0} Houses • ${p.hotels || 0} Hotels</div>
+            <div style="display:flex;align-items:center;gap:6px;"><span>${medal}</span>${pieceBadgeHTML(p, 24)}</div>
+            <div style="font-size:0.72rem; color:var(--muted); margin-top:2px;">${p.houses || 0} Houses • ${p.hotels || 0} Hotels</div>
           </div>
           <span>$${p.balance.toLocaleString()}</span>
         `;
@@ -940,11 +985,16 @@
         const row = document.createElement("div");
         row.className = "setup-row";
         const isPairing = pairingPlayerId === p.id;
+        const meta = getPieceMeta(p);
         const options = PIECES.map(pc =>
-          `<option value="${pc.icon}" ${pc.icon === p.piece ? "selected" : ""}>${pc.icon} ${pc.label}</option>`
+          `<option value="${pc.icon}" ${pc.icon === p.piece ? "selected" : ""}>${pc.label}</option>`
         ).join("");
+        const previewImg = meta.img
+          ? `<img class="token-img" style="width:30px;height:30px;" src="${meta.img}" alt="${meta.label}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${meta.icon}'}))" />`
+          : `<span>${meta.icon}</span>`;
         row.innerHTML = `
-          <select style="max-width:115px; font-size:0.85rem;" onchange="changePiece(${p.id}, this.value)">${options}</select>
+          ${previewImg}
+          <select style="max-width:110px;" onchange="changePiece(${p.id}, this.value)">${options}</select>
           <input placeholder="Player name" value="${p.name}" onchange="renamePlayer(${p.id}, this.value)" />
           <button style="background:${isPairing ? 'var(--amber)' : p.tagId ? 'var(--green)' : '#475569'}; color:${isPairing || p.tagId ? '#052e16' : 'white'}" onclick="startPair(${p.id})">
             ${isPairing ? "TAP TAG..." : p.tagId ? "PAIRED ✓" : "PAIR TAG"}
@@ -1035,7 +1085,7 @@
         card.onclick = () => selectPlayer(p.id);
         card.innerHTML = `
           <div class="p-top">
-            <span class="p-name">${displayName(p)}</span>
+            <span class="p-name">${pieceBadgeHTML(p, 24)}</span>
             <span class="tag-dot ${p.tagId ? "linked" : ""}" title="${p.tagId || "No NFC tag linked"}"></span>
           </div>
           <div class="p-mid">
