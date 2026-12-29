@@ -73,7 +73,6 @@
       color: #6ee7b7;
     }
 
-    /* Classic LCD Screen */
     .lcd {
       background: var(--lcd-bg);
       color: var(--lcd-text);
@@ -108,7 +107,6 @@
       padding-top: 6px;
     }
 
-    /* Player Cards */
     .players {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -186,7 +184,6 @@
       font-weight: 700;
     }
 
-    /* Quick Actions */
     .actions {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -214,7 +211,6 @@
     .btn-house { background: var(--purple); }
     .btn-collect { background: var(--blue); }
 
-    /* House / Building Quick Costs */
     .house-bar {
       display: none;
       grid-template-columns: repeat(4, 1fr);
@@ -235,7 +231,6 @@
       font-size: 0.78rem;
     }
 
-    /* Numeric Keypad */
     .keypad {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -259,7 +254,6 @@
       font-size: 0.9rem;
     }
 
-    /* Toolbar & Log */
     .toolbar {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -298,7 +292,6 @@
       border-bottom: none;
     }
 
-    /* Modals */
     .modal {
       position: fixed;
       inset: 0;
@@ -442,3 +435,627 @@
       <button onclick="pressKey('6')">6</button>
       <button onclick="pressKey('7')">7</button>
       <button onclick="pressKey('8')">8</button>
+      <button onclick="pressKey('9')">9</button>
+      <button class="key-clear" onclick="clearEntry()">CLEAR</button>
+      <button onclick="pressKey('0')">0</button>
+      <button class="key-ok" onclick="executeTx()">CONFIRM</button>
+    </div>
+
+    <div class="toolbar">
+      <button onclick="openSetup()">TOKENS &amp; NFC</button>
+      <button onclick="openBuildingsModal()">BUILDINGS &amp; REPAIRS</button>
+      <button onclick="undoLast()">UNDO LAST</button>
+      <button onclick="startNewGame()">NEW GAME</button>
+      <button class="btn-finish" onclick="finishGame()">FINISH GAME</button>
+    </div>
+
+    <div id="txLog" class="log"></div>
+  </div>
+
+  <div id="setupModal" class="modal">
+    <div class="modal-box">
+      <h3 style="margin:0;">2025 Tokens, Names &amp; NFC Tags</h3>
+      <div style="font-size:0.8rem;color:var(--muted);">
+        Pick a Monopoly 2025 token, enter a temporary player name, and tap PAIR TAG to scan their RFID/NFC tag.
+      </div>
+      <div id="setupList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <div style="display:flex;gap:8px;">
+        <button onclick="addPlayer()" style="flex:1;">+ ADD TOKEN</button>
+        <button onclick="closeSetup()" style="flex:1;background:var(--green);color:#052e16;">DONE</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="buildingsModal" class="modal">
+    <div class="modal-box">
+      <h3 style="margin:0;">Houses, Hotels &amp; Repair Cards</h3>
+      <div style="font-size:0.8rem;color:var(--muted);">
+        Adjust building counts or tap a Repair Card below to charge the active/selected player automatically.
+      </div>
+      <div id="buildingsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <button onclick="chargeRepairs(25, 100, 'General Repairs')">GENERAL REPAIRS ($25/🏠 • $100/🏨)</button>
+      <button onclick="chargeRepairs(40, 115, 'Street Repairs')">STREET REPAIRS ($40/🏠 • $115/🏨)</button>
+      <button onclick="closeBuildingsModal()" style="background:#475569;">CLOSE</button>
+    </div>
+  </div>
+
+  <div id="finishModal" class="modal">
+    <div class="modal-box">
+      <h3 style="margin:0;">🏆 Final Bank Standings</h3>
+      <div style="font-size:0.8rem;color:var(--muted);">
+        Remember to add mortgaged/unmortgaged property &amp; building values if tallying total net worth!
+      </div>
+      <div id="standingsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <div style="display:flex;gap:8px;">
+        <button onclick="closeFinish()" style="flex:1;background:#475569;">BACK TO GAME</button>
+        <button onclick="startNewGame(true)" style="flex:1;background:var(--green);color:#052e16;">START NEW GAME</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "monopoly_2025_nfc_bank_v1";
+    const PIECES = [
+      { icon: "🎩", label: "Top Hat" },
+      { icon: "🚗", label: "Racecar" },
+      { icon: "🐕", label: "Scottie Dog" },
+      { icon: "🪡", label: "Thimble" },
+      { icon: "🐈", label: "Hazel the Cat" },
+      { icon: "💰", label: "Sack of Money" },
+      { icon: "🐧", label: "Penguin" },
+      { icon: "🦆", label: "Rubber Ducky" }
+    ];
+
+    let state = loadState() || {
+      players: [
+        { id: 1, piece: "🎩", pieceName: "Top Hat", name: "", balance: 1500, houses: 0, hotels: 0, tagId: null },
+        { id: 2, piece: "🚗", pieceName: "Racecar", name: "", balance: 1500, houses: 0, hotels: 0, tagId: null },
+        { id: 3, piece: "🐧", pieceName: "Penguin", name: "", balance: 1500, houses: 0, hotels: 0, tagId: null },
+        { id: 4, piece: "🦆", pieceName: "Rubber Ducky", name: "", balance: 1500, houses: 0, hotels: 0, tagId: null }
+      ],
+      history: [],
+      logs: ["Monopoly 2025 Bank ready. Starting balance: $1,500."]
+    };
+
+    let inputAmount = "";
+    let mode = "RENT";
+    let pendingBuildingType = null;
+    let fromId = null;
+    let toId = null;
+    let pairingPlayerId = null;
+    let nfcActive = false;
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function loadState() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY));
+      } catch {
+        return null;
+      }
+    }
+
+    function displayName(p) {
+      if (!p) return "—";
+      const label = p.name && p.name.trim() ? p.name.trim() : p.pieceName;
+      return `${p.piece} ${label}`;
+    }
+
+    function beep(freq = 880, duration = 90) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = freq;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, duration);
+      } catch {}
+    }
+
+    async function startNFC() {
+      const badge = document.getElementById("nfcBadge");
+      if (!("NDEFReader" in window)) {
+        setStatus("WEB NFC REQUIRES CHROME ON ANDROID (HTTPS)");
+        alert("Web NFC works in Chrome on Android over HTTPS. You can also tap player tiles on screen to test!");
+        return;
+      }
+      try {
+        const ndef = new NDEFReader();
+        await ndef.scan();
+        nfcActive = true;
+        badge.textContent = "NFC ACTIVE";
+        badge.classList.add("active");
+        setStatus("NFC ACTIVE — TAP ANY TOKEN CARD");
+        beep(1040, 100);
+        ndef.onreading = (event) => {
+          const serial = event.serialNumber || "unknown-tag";
+          handleTagTap(serial);
+        };
+        ndef.onreadingerror = () => {
+          beep(300, 180);
+          setStatus("TAG READ ERROR — HOLD STEADY");
+        };
+      } catch (err) {
+        setStatus("NFC PERMISSION DENIED OR DISABLED");
+        console.error(err);
+      }
+    }
+
+    function handleTagTap(serial) {
+      beep(980, 80);
+      if (pairingPlayerId !== null) {
+        state.players.forEach(p => { if (p.tagId === serial) p.tagId = null; });
+        const target = state.players.find(p => p.id === pairingPlayerId);
+        if (target) {
+          target.tagId = serial;
+          addLog(`Linked NFC tag to ${displayName(target)}.`);
+          pairingPlayerId = null;
+          saveState();
+          renderSetup();
+          render();
+          setStatus(`LINKED TO ${displayName(target).toUpperCase()}`);
+        }
+        return;
+      }
+      const player = state.players.find(p => p.tagId === serial);
+      if (!player) {
+        beep(320, 180);
+        setStatus("UNLINKED TAG — OPEN 'TOKENS & NFC' TO PAIR");
+        return;
+      }
+      selectPlayer(player.id);
+    }
+
+    function selectPlayer(id) {
+      const p = state.players.find(x => x.id === id);
+      if (!p) return;
+      if (mode === "RENT") {
+        if (!fromId || (fromId && toId)) {
+          fromId = id;
+          toId = null;
+          setStatus(`${displayName(p).toUpperCase()} PAYS — TAP LANDLORD/RECIPIENT`);
+        } else if (fromId === id) {
+          fromId = null;
+          setStatus("SELECTION CLEARED");
+        } else {
+          toId = id;
+          setStatus("ENTER RENT & PRESS CONFIRM");
+        }
+      } else if (mode === "PAY_BANK") {
+        fromId = id;
+        toId = "BANK";
+        setStatus(`${displayName(p).toUpperCase()} → BANK (${pendingBuildingType || "PRESS CONFIRM"})`);
+      } else if (mode === "COLLECT_BANK") {
+        fromId = "BANK";
+        toId = id;
+        setStatus(`BANK → ${displayName(p).toUpperCase()}`);
+      }
+      render();
+    }
+
+    function setMode(newMode) {
+      mode = newMode;
+      pendingBuildingType = null;
+      document.getElementById("houseBar").classList.remove("open");
+      if (mode === "PAY_BANK") {
+        toId = "BANK";
+        if (fromId === "BANK") fromId = null;
+        setStatus("PAY BANK / BUY HOUSE — TAP PLAYER");
+      } else if (mode === "COLLECT_BANK") {
+        fromId = "BANK";
+        if (toId === "BANK") toId = null;
+        setStatus("COLLECT FROM BANK — TAP PLAYER");
+      } else {
+        fromId = null;
+        toId = null;
+        setStatus("PAY RENT — TAP TENANT, THEN LANDLORD");
+      }
+      render();
+    }
+
+    function toggleHouseBar() {
+      const bar = document.getElementById("houseBar");
+      const opening = !bar.classList.contains("open");
+      setMode("PAY_BANK");
+      if (opening) {
+        bar.classList.add("open");
+        setStatus("PICK HOUSE/HOTEL COST OR TYPE CUSTOM AMOUNT");
+      }
+    }
+
+    function setBuildingPurchase(cost, type) {
+      inputAmount = String(cost);
+      pendingBuildingType = type;
+      beep(820, 50);
+      setStatus(`$${cost} ${type} — TAP BUYER & PRESS CONFIRM`);
+      render();
+    }
+
+    function pressKey(digit) {
+      if (inputAmount.length >= 6) return;
+      inputAmount = inputAmount === "0" ? digit : inputAmount + digit;
+      pendingBuildingType = null;
+      beep(700, 35);
+      render();
+    }
+
+    function clearEntry() {
+      inputAmount = "";
+      fromId = null;
+      toId = null;
+      mode = "RENT";
+      pendingBuildingType = null;
+      document.getElementById("houseBar").classList.remove("open");
+      setStatus("CLEARED — TAP CARD OR SELECT TOKEN");
+      beep(500, 60);
+      render();
+    }
+
+    function quickPassGo() {
+      const targetId = (toId && toId !== "BANK") ? toId : (fromId && fromId !== "BANK") ? fromId : null;
+      if (!targetId) {
+        mode = "COLLECT_BANK";
+        inputAmount = "200";
+        setStatus("TAP PLAYER TO COLLECT $200 PASS GO");
+        render();
+        return;
+      }
+      const player = state.players.find(p => p.id === targetId);
+      snapshotHistory();
+      player.balance += 200;
+      addLog(`${displayName(player)} collected $200 (Pass Go).`);
+      beep(1150, 120);
+      clearEntry();
+      setStatus(`${displayName(player).toUpperCase()} +$200 PASS GO!`);
+      saveState();
+      render();
+    }
+
+    function executeTx() {
+      const amount = parseInt(inputAmount || "0", 10);
+      if (amount <= 0) {
+        setStatus("ENTER AN AMOUNT FIRST");
+        beep(300, 140);
+        return;
+      }
+      if (mode === "RENT") {
+        const payer = state.players.find(p => p.id === fromId);
+        const payee = state.players.find(p => p.id === toId);
+        if (!payer || !payee) {
+          setStatus("SELECT BOTH PAYER AND RECIPIENT");
+          beep(300, 140);
+          return;
+        }
+        if (payer.balance < amount) {
+          setStatus(`INSUFFICIENT FUNDS (${displayName(payer)})`);
+          beep(260, 220);
+          return;
+        }
+        snapshotHistory();
+        payer.balance -= amount;
+        payee.balance += amount;
+        addLog(`${displayName(payer)} paid ${displayName(payee)} $${amount.toLocaleString()} rent.`);
+        setStatus(`PAID $${amount.toLocaleString()}!`);
+      } else if (mode === "PAY_BANK") {
+        const payer = state.players.find(p => p.id === fromId);
+        if (!payer) {
+          setStatus("SELECT PLAYER PAYING BANK");
+          beep(300, 140);
+          return;
+        }
+        if (payer.balance < amount) {
+          setStatus(`INSUFFICIENT FUNDS (${displayName(payer)})`);
+          beep(260, 220);
+          return;
+        }
+        snapshotHistory();
+        payer.balance -= amount;
+        if (pendingBuildingType === "HOUSE") {
+          payer.houses = (payer.houses || 0) + 1;
+          addLog(`${displayName(payer)} bought 1 House for $${amount} (Total: ${payer.houses}🏠, ${payer.hotels}🏨).`);
+          setStatus(`${displayName(payer).toUpperCase()} +1 HOUSE!`);
+        } else if (pendingBuildingType === "HOTEL") {
+          if (payer.houses >= 4 && confirm("Trade in 4 houses for this hotel? (OK = -4 houses & +1 hotel, Cancel = +1 hotel only)")) {
+            payer.houses -= 4;
+          }
+          payer.hotels = (payer.hotels || 0) + 1;
+          addLog(`${displayName(payer)} bought 1 Hotel for $${amount} (Total: ${payer.houses}🏠, ${payer.hotels}🏨).`);
+          setStatus(`${displayName(payer).toUpperCase()} +1 HOTEL!`);
+        } else {
+          addLog(`${displayName(payer)} paid Bank $${amount.toLocaleString()}.`);
+          setStatus(`BANK RECEIVED $${amount.toLocaleString()}`);
+        }
+      } else if (mode === "COLLECT_BANK") {
+        const payee = state.players.find(p => p.id === toId);
+        if (!payee) {
+          setStatus("SELECT PLAYER COLLECTING");
+          beep(300, 140);
+          return;
+        }
+        snapshotHistory();
+        payee.balance += amount;
+        addLog(`${displayName(payee)} collected $${amount.toLocaleString()} from Bank.`);
+        setStatus(`${displayName(payee).toUpperCase()} +$${amount.toLocaleString()}`);
+      }
+      beep(1100, 110);
+      inputAmount = "";
+      fromId = null;
+      toId = null;
+      mode = "RENT";
+      pendingBuildingType = null;
+      document.getElementById("houseBar").classList.remove("open");
+      saveState();
+      render();
+    }
+
+    function snapshotHistory() {
+      state.history.push(JSON.stringify(state.players));
+      if (state.history.length > 25) state.history.shift();
+    }
+
+    function undoLast() {
+      if (state.history.length === 0) {
+        setStatus("NOTHING TO UNDO");
+        return;
+      }
+      state.players = JSON.parse(state.history.pop());
+      addLog("Undid last transaction.");
+      setStatus("LAST TRANSACTION UNDONE");
+      beep(600, 90);
+      saveState();
+      render();
+    }
+
+    function startNewGame(skipConfirm = false) {
+      if (!skipConfirm && !confirm("Start a new game? Balances reset to $1,500 and buildings reset to 0 (your NFC tag links stay saved).")) {
+        return;
+      }
+      const clearNames = confirm("Clear temporary player names so only the 2025 game pieces remain?");
+      state.players.forEach(p => {
+        p.balance = 1500;
+        p.houses = 0;
+        p.hotels = 0;
+        if (clearNames) p.name = "";
+      });
+      state.history = [];
+      state.logs = ["New Monopoly 2025 game started ($1,500 per player)."];
+      closeFinish();
+      clearEntry();
+      saveState();
+      render();
+    }
+
+    function openBuildingsModal() {
+      document.getElementById("buildingsModal").classList.add("open");
+      renderBuildingsModal();
+    }
+
+    function closeBuildingsModal() {
+      document.getElementById("buildingsModal").classList.remove("open");
+      saveState();
+      render();
+    }
+
+    function renderBuildingsModal() {
+      const list = document.getElementById("buildingsList");
+      list.innerHTML = "";
+      state.players.forEach(p => {
+        const row = document.createElement("div");
+        row.className = "bld-row";
+        row.innerHTML = `
+          <div style="font-weight:800; font-size:0.85rem;">${displayName(p)}</div>
+          <div class="bld-controls">
+            <button onclick="adjustBld(${p.id}, 'houses', -1)">-</button>
+            <span>${p.houses || 0}🏠</span>
+            <button onclick="adjustBld(${p.id}, 'houses', 1)">+</button>
+            <button onclick="adjustBld(${p.id}, 'hotels', -1)">-</button>
+            <span>${p.hotels || 0}🏨</span>
+            <button onclick="adjustBld(${p.id}, 'hotels', 1)">+</button>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function adjustBld(id, field, delta) {
+      const p = state.players.find(x => x.id === id);
+      if (!p) return;
+      p[field] = Math.max(0, (p[field] || 0) + delta);
+      saveState();
+      renderBuildingsModal();
+      render();
+    }
+
+    function chargeRepairs(perHouse, perHotel, cardName) {
+      const targetId = (fromId && fromId !== "BANK") ? fromId : (toId && toId !== "BANK") ? toId : null;
+      const p = state.players.find(x => x.id === targetId);
+      if (!p) {
+        alert("Tap a player's NFC card or screen tile first so the bank knows who drew the repair card!");
+        return;
+      }
+      const total = ((p.houses || 0) * perHouse) + ((p.hotels || 0) * perHotel);
+      if (total === 0) {
+        alert(`${displayName(p)} owns 0 houses and 0 hotels—$0 owed!`);
+        closeBuildingsModal();
+        return;
+      }
+      if (!confirm(`Charge ${displayName(p)} $${total.toLocaleString()} for ${cardName} (${p.houses} houses, ${p.hotels} hotels)?`)) {
+        return;
+      }
+      snapshotHistory();
+      p.balance -= total;
+      addLog(`${displayName(p)} paid $${total.toLocaleString()} for ${cardName} (${p.houses}🏠, ${p.hotels}🏨).`);
+      beep(380, 160);
+      closeBuildingsModal();
+      setStatus(`${displayName(p).toUpperCase()} PAID $${total} REPAIRS`);
+      saveState();
+      render();
+    }
+
+    function finishGame() {
+      const sorted = [...state.players].sort((a, b) => b.balance - a.balance);
+      const list = document.getElementById("standingsList");
+      list.innerHTML = "";
+      sorted.forEach((p, idx) => {
+        const row = document.createElement("div");
+        row.className = "standings-row" + (idx === 0 ? " winner" : "");
+        const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+        row.innerHTML = `
+          <div>
+            <div>${medal} ${displayName(p)}</div>
+            <div style="font-size:0.72rem; color:var(--muted);">${p.houses || 0} Houses • ${p.hotels || 0} Hotels</div>
+          </div>
+          <span>$${p.balance.toLocaleString()}</span>
+        `;
+        list.appendChild(row);
+      });
+      document.getElementById("finishModal").classList.add("open");
+    }
+
+    function closeFinish() {
+      document.getElementById("finishModal").classList.remove("open");
+    }
+
+    function openSetup() {
+      document.getElementById("setupModal").classList.add("open");
+      renderSetup();
+    }
+
+    function closeSetup() {
+      pairingPlayerId = null;
+      document.getElementById("setupModal").classList.remove("open");
+      saveState();
+      render();
+    }
+
+    function renderSetup() {
+      const list = document.getElementById("setupList");
+      list.innerHTML = "";
+      state.players.forEach(p => {
+        const row = document.createElement("div");
+        row.className = "setup-row";
+        const isPairing = pairingPlayerId === p.id;
+        const options = PIECES.map(pc =>
+          `<option value="${pc.icon}" ${pc.icon === p.piece ? "selected" : ""}>${pc.icon} ${pc.label}</option>`
+        ).join("");
+        row.innerHTML = `
+          <select style="max-width:115px; font-size:0.85rem;" onchange="changePiece(${p.id}, this.value)">${options}</select>
+          <input placeholder="Player name" value="${p.name}" onchange="renamePlayer(${p.id}, this.value)" />
+          <button style="background:${isPairing ? 'var(--amber)' : p.tagId ? 'var(--green)' : '#475569'}; color:${isPairing || p.tagId ? '#052e16' : 'white'}" onclick="startPair(${p.id})">
+            ${isPairing ? "TAP TAG..." : p.tagId ? "PAIRED ✓" : "PAIR TAG"}
+          </button>
+          ${state.players.length > 2 ? `<button onclick="removePlayer(${p.id})">✕</button>` : ""}
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function changePiece(id, icon) {
+      const p = state.players.find(x => x.id === id);
+      const found = PIECES.find(pc => pc.icon === icon);
+      if (p && found) {
+        p.piece = found.icon;
+        p.pieceName = found.label;
+      }
+      saveState();
+      renderSetup();
+    }
+
+    function startPair(id) {
+      if (!nfcActive) startNFC();
+      pairingPlayerId = id;
+      renderSetup();
+    }
+
+    function renamePlayer(id, name) {
+      const p = state.players.find(x => x.id === id);
+      if (p) p.name = name.trim();
+      saveState();
+    }
+
+    function addPlayer() {
+      if (state.players.length >= 8) return;
+      const nextId = Math.max(...state.players.map(p => p.id)) + 1;
+      const used = new Set(state.players.map(p => p.piece));
+      const avail = PIECES.find(pc => !used.has(pc.icon)) || PIECES[0];
+      state.players.push({
+        id: nextId,
+        piece: avail.icon,
+        pieceName: avail.label,
+        name: "",
+        balance: 1500,
+        houses: 0,
+        hotels: 0,
+        tagId: null
+      });
+      renderSetup();
+      saveState();
+    }
+
+    function removePlayer(id) {
+      state.players = state.players.filter(p => p.id !== id);
+      renderSetup();
+      saveState();
+    }
+
+    function setStatus(msg) {
+      document.getElementById("lcdStatus").textContent = msg;
+    }
+
+    function addLog(msg) {
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      state.logs.unshift(`[${time}] ${msg}`);
+      if (state.logs.length > 35) state.logs.pop();
+    }
+
+    function nameFor(id) {
+      if (!id) return "—";
+      if (id === "BANK") return "BANK";
+      const p = state.players.find(x => x.id === id);
+      return p ? displayName(p).toUpperCase() : "—";
+    }
+
+    function render() {
+      const amt = parseInt(inputAmount || "0", 10);
+      document.getElementById("lcdAmount").textContent = `$${amt.toLocaleString()}`;
+      document.getElementById("lcdFrom").textContent = `FROM: ${nameFor(fromId)}`;
+      document.getElementById("lcdTo").textContent = `TO: ${nameFor(toId)}`;
+      const grid = document.getElementById("playersGrid");
+      grid.innerHTML = "";
+      state.players.forEach(p => {
+        const card = document.createElement("div");
+        card.className = "player-card";
+        if (fromId === p.id) card.classList.add("selected");
+        if (toId === p.id) card.classList.add("target");
+        card.onclick = () => selectPlayer(p.id);
+        card.innerHTML = `
+          <div class="p-top">
+            <span class="p-name">${displayName(p)}</span>
+            <span class="tag-dot ${p.tagId ? "linked" : ""}" title="${p.tagId || "No NFC tag linked"}"></span>
+          </div>
+          <div class="p-mid">
+            <span class="p-bal">$${p.balance.toLocaleString()}</span>
+            <span class="p-buildings">${p.houses || 0}🏠 ${p.hotels || 0}🏨</span>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+      const logEl = document.getElementById("txLog");
+      logEl.innerHTML = state.logs.map(line => `<div>${line}</div>`).join("");
+    }
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch((err) => console.error("SW failed:", err));
+      });
+    }
+
+    render();
+  </script>
+</body>
+</html>
