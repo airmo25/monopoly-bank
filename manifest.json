@@ -1,0 +1,23 @@
+---
+
+#### File 2: `manifest.json`
+```json
+{
+  "name": "Monopoly 2025 Electronic Banking",
+  "short_name": "Monopoly Bank",
+  "description": "Tap-to-pay NFC electronic banking terminal for Monopoly 2025",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#ef4444",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
